@@ -357,13 +357,13 @@ def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_f
     - Wind: {weather["morgen_wind_min"]}-{weather["morgen_wind_max"]} kn uit {weather["morgen_compass"]}{recent_block}
 
     Lever exact een geldig JSON-object terug met deze velden:
-    - "kernzin": 1 krachtige samenvattende zin (max ~22 woorden) die zowel het belangrijkste AI-nieuws, de Nederlandse politiek als de wind/kite-verwachting van vandaag raakt.
+    - "kernzin": 1 krachtige samenvattende zin (max ~22 woorden) die zowel het belangrijkste AI-nieuws, de Nederlandse politiek als de wind/kite-verwachting raakt (nooit alleen over kitesurfen). Noem GEEN dag of datum (zoals "zaterdag" of "5 december") in deze zin, want die staan al bovenaan.
     - "widget_wind": korte samenvatting voor telefoon-widget (max 45 tekens, bijv. "16-21 kn WZW · 10m Orbit · 8°C").
     - "kite_status": "go", "maybe", of "no".
     - "kite_maat": bijv. "10m Orbit", "12m Reach", of "Niet kitebaar".
     - "morgen_kort": max 48 tekens vooruitblik morgen, bijv. "Morgen: 15-19 kn WZW · 10m Orbit".
-    - "ai_items": lijst van 3 objecten met {{"kop", "duiding", "bron_naam", "bron_url"}} (gebruik exacte URLs uit [AI NIEUWS]).
-    - "politiek_items": lijst van 3 objecten met {{"kop", "duiding", "bron_naam", "bron_url"}} (gebruik exacte URLs uit [NEDERLANDSE POLITIEK]).
+    - "ai_items": lijst van 3 objecten met een korte Nederlandse "kop" (max 42 tekens), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [AI NIEUWS].
+    - "politiek_items": lijst van 3 objecten met een korte Nederlandse "kop" (max 42 tekens), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [NEDERLANDSE POLITIEK].
     - "weer_duiding": object met {{"wind_duiding", "golf_duiding", "getij_duiding", "uitrusting_duiding"}}.
     - "kite_advies": 2-3 zinnen eerlijk kitesurfadvies voor Noordwijk vandaag inclusief vooruitblik op morgen.
     - "feitje_categorie": MOET exact "{category}" zijn.
@@ -497,6 +497,26 @@ def build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history):
     with open("public/index.html", "w", encoding="utf-8") as f:
         f.write(html_str)
 
+    getij_kort = re.sub(r"\s*\([^)]*\)", "", weather["getij"]).split(" · ")[0]
+
+    def to_bullet(tag, item, valid_urls):
+        if not item:
+            return None
+        url = safe_http_url(item.get("bron_url"))
+        valid_url = url if (url and (not valid_urls or url in valid_urls)) else None
+        return {"tag": tag, "tekst": item.get("kop", ""), "url": valid_url}
+
+    bullets = [
+        b
+        for b in [
+            to_bullet("AI", content["ai_items"][0] if len(content["ai_items"]) > 0 else None, ai_urls),
+            to_bullet("NL", content["politiek_items"][0] if len(content["politiek_items"]) > 0 else None, nl_urls),
+            to_bullet("AI", content["ai_items"][1] if len(content["ai_items"]) > 1 else None, ai_urls),
+            to_bullet("NL", content["politiek_items"][1] if len(content["politiek_items"]) > 1 else None, nl_urls),
+        ]
+        if b is not None
+    ]
+
     widget_payload = {
         "datum": dates["datum_titel"],
         "kernzin": content["kernzin"],
@@ -505,8 +525,18 @@ def build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history):
         "kite_maat": content["kite_maat"],
         "wind_kn_min": weather["wind_min"],
         "wind_kn_max": weather["wind_max"],
+        "wind_deg": weather["dominant_deg"],
         "richting": weather["dominant_compass"],
+        "wind_hourly": [round(n) for n in weather["vandaag"]["wind_kn"]],
+        "gust_hourly": [round(n) for n in weather["vandaag"]["vlagen_kn"]],
+        "golf_kort": f'{weather["golf_max"]}m · {round(weather["periode_avg"])}s',
+        "temp_kort": f'{weather["lucht_max"]}° / {weather["water_avg"]}°',
+        "getij_kort": getij_kort,
         "morgen_kort": content["morgen_kort"],
+        "morgen_wind_min": weather["morgen_wind_min"],
+        "morgen_wind_max": weather["morgen_wind_max"],
+        "morgen_richting": weather["morgen_compass"],
+        "bullets": bullets,
         "feitje_categorie": content["feitje_categorie"],
         "feitje": content["feitje_tekst"],
         "updated_at": dates["now_iso"],
