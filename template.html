@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ochtendbulletin · {{ datum_titel }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 22mm 20mm 22mm 20mm;
+      @bottom-left {
+        content: "Ochtendbulletin · Editie Noordwijk";
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Pagina " counter(page) " van " counter(pages);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #0f172a;
+      background-color: #f8fafc;
+      line-height: 1.6;
+      font-size: 16px;
+      margin: 0;
+      padding: 24px 16px;
+    }
+
+    .page {
+      max-width: 740px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 36px 40px;
+      border: 1px solid #e2e8f0;
+    }
+
+    @media (max-width: 600px) {
+      body { padding: 0; background: #ffffff; }
+      .page { padding: 24px 20px; border: none; }
+    }
+
+    @media print {
+      body { background: #ffffff; padding: 0; font-size: 10pt; line-height: 1.55; }
+      .page { max-width: none; padding: 0; border: none; }
+      .no-print { display: none !important; }
+    }
+
+    header {
+      border-bottom: 2px solid #0f2942;
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .kicker {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #0369a1;
+      margin-bottom: 4px;
+    }
+
+    h1 {
+      font-size: 26px;
+      font-weight: 700;
+      color: #0f2942;
+      margin: 0 0 4px 0;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: #475569;
+      margin: 0;
+    }
+
+    .pdf-btn {
+      display: inline-block;
+      background-color: #0f2942;
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: 4px;
+    }
+
+    .pdf-btn:hover {
+      background-color: #0369a1;
+    }
+
+    .lead {
+      font-size: 16px;
+      color: #1e293b;
+      border-left: 3px solid #0369a1;
+      padding-left: 14px;
+      margin-bottom: 28px;
+    }
+
+    section {
+      margin-bottom: 26px;
+      page-break-inside: avoid;
+    }
+
+    h2 {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f2942;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 6px;
+      margin: 0 0 12px 0;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .sec-num {
+      color: #0369a1;
+      margin-right: 6px;
+    }
+
+    ul {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 14px 0;
+      font-size: 14px;
+    }
+
+    th {
+      text-align: left;
+      background-color: #f8fafc;
+      color: #0f2942;
+      font-weight: 600;
+      padding: 8px 10px;
+      border-top: 1px solid #cbd5e1;
+      border-bottom: 1px solid #cbd5e1;
+    }
+
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: top;
+    }
+
+    .fact-box {
+      border-top: 1px solid #cbd5e1;
+      border-left: 3px solid #b45309;
+      padding: 12px 16px;
+      margin-top: 26px;
+    }
+
+    .fact-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #b45309;
+      margin-bottom: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div>
+        <div class="kicker">Ochtendbulletin · Editie Noordwijk</div>
+        <h1>{{ datum_titel }}</h1>
+        <p class="subtitle">AI, Nederlandse Politiek &amp; Kitesurfen</p>
+      </div>
+      <a class="pdf-btn no-print" href="Ochtendbulletin_vandaag.pdf" target="_blank">Download PDF</a>
+    </header>
+
+    <div class="lead">
+      <strong>Kern van vandaag:</strong> {{ kernzin }}
+    </div>
+
+    <section>
+      <h2><span class="sec-num">01</span> Kunstmatige Intelligentie</h2>
+      <ul>
+        {{ ai_items }}
+      </ul>
+    </section>
+
+    <section>
+      <h2><span class="sec-num">02</span> Nederlandse Politiek</h2>
+      <ul>
+        {{ politiek_items }}
+      </ul>
+    </section>
+
+    <section>
+      <h2><span class="sec-num">03</span> Kitesurfen &amp; Nederlands Weer (Noordwijk)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 26%;">Parameter</th>
+            <th style="width: 34%;">Verwachting vandaag</th>
+            <th style="width: 40%;">Praktische duiding</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ weer_rijen }}
+        </tbody>
+      </table>
+      <p>{{ kite_advies }}</p>
+    </section>
+
+    <div class="fact-box">
+      <div class="fact-title">04 · Feitje van de dag — {{ feitje_categorie }}</div>
+      <div>{{ feitje_tekst }}</div>
+    </div>
+  </div>
+</body>
+</html>
