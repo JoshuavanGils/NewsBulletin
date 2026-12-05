@@ -1,21 +1,40 @@
-import os
-import json
 import datetime
-import requests
+import html
+import json
+import os
+import re
+from zoneinfo import ZoneInfo
+
 import feedparser
+import requests
 from google import genai
 from google.genai import types
 from weasyprint import HTML
 
 DAGEN = ["Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag"]
-MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni",
-           "juli", "augustus", "september", "oktober", "november", "december"]
+MAANDEN = [
+    "januari", "februari", "maart", "april", "mei", "juni",
+    "juli", "augustus", "september", "oktober", "november", "december",
+]
+
+REQUIRED_KEYS = {
+    "kernzin",
+    "widget_wind",
+    "ai_items",
+    "politiek_items",
+    "weer_rijen",
+    "kite_advies",
+    "feitje_categorie",
+    "feitje_tekst",
+}
+
 
 def get_dutch_date():
-    now = datetime.datetime.now()
+    now = datetime.datetime.now(ZoneInfo("Europe/Amsterdam"))
     dag = DAGEN[now.weekday()]
     maand = MAANDEN[now.month - 1]
     return f"{dag} {now.day} {maand} {now.year}"
+
 
 def fetch_noordwijk_weather():
     weather_url = (
@@ -28,26 +47,45 @@ def fetch_noordwijk_weather():
         "latitude=52.24&longitude=4.42&hourly=wave_height,wave_period,sea_surface_temperature"
         "&timezone=Europe%2FAmsterdam&forecast_days=2"
     )
-    w = requests.get(weather_url, timeout=15).json()
-    m = requests.get(marine_url, timeout=15).json()
+    w_resp = requests.get(weather_url, timeout=15)
+    w_resp.raise_for_status()
+    m_resp = requests.get(marine_url, timeout=15)
+    m_resp.raise_for_status()
+
+    w = w_resp.json()
+    m = m_resp.json()
+
     return {
-        "uren": w["hourly"]["time"][9:17],
-        "wind_kn": w["hourly"]["wind_speed_10m"][9:17],
-        "vlagen_kn": w["hourly"]["wind_gusts_10m"][9:17],
-        "richting_deg": w["hourly"]["wind_direction_10m"][9:17],
-        "lucht_c": w["hourly"]["temperature_2m"][9:17],
-        "golf_m": m["hourly"]["wave_height"][9:17],
-        "periode_s": m["hourly"]["wave_period"][9:17],
-        "water_c": m["hourly"]["sea_surface_temperature"][9:17],
+        "uren": w["hourly"]["time"][9:18],
+        "wind_kn": w["hourly"]["wind_speed_10m"][9:18],
+        "vlagen_kn": w["hourly"]["wind_gusts_10m"][9:18],
+        "richting_deg": w["hourly"]["wind_direction_10m"][9:18],
+        "lucht_c": w["hourly"]["temperature_2m"][9:18],
+        "golf_m": m["hourly"]["wave_height"][9:18],
+        "periode_s": m["hourly"]["wave_period"][9:18],
+        "water_c": m["hourly"]["sea_surface_temperature"][9:18],
     }
+
 
 def fetch_rss_headlines(urls, limit=8):
     items = []
+    headers = {"User-Agent": "Ochtendbulletin/1.0"}
     for url in urls:
-        feed = feedparser.parse(url)
-        for entry in feed.entries[:limit]:
-            items.append(f"- {entry.get('title', '')}: {entry.get('summary', '')[:220]}")
-    return "\n".join(items[:15])
+        try:
+            resp = requests.get(url, timeout=15, headers=headers)
+            resp.raise_for_status()
+            feed = feedparser.parse(resp.content)
+            for entry in feed.entries[:limit]:
+                title = entry.get("title", "").strip()
+                raw_summary = entry.get("summary", "")
+                clean_summary = re.sub(r"<[^>]+>", " ", raw_summary)
+                clean_summary = re.sub(r"\s+", " ", clean_summary).strip()[:220]
+                if title:
+                    items.append(f"- {title}: {clean_summary}")
+        except Exception as exc:
+            print(f"Waarschuwing: RSS-feed mislukt ({url}): {exc}")
+    return "\n".join(items[:15]) or "- Geen recente RSS-items opgehaald."
+
 
 def generate_structured_content(datum_titel, weather_data, ai_news, nl_news):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
@@ -80,30 +118,40 @@ def generate_structured_content(datum_titel, weather_data, ai_news, nl_news):
     """
 
     response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
+        model="gemini-3.1-flash-lite",
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
         ),
     )
-    return json.loads(response.text)
+
+    raw_text = (response.text or "").strip()
+    if raw_text.startswith("```"):
+        raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
+
+    data = json.loads(raw_text)
+    missing = REQUIRED_KEYS - data.keys()
+    if missing:
+        raise ValueError(f"Ontbrekende JSON-velden in modeloutput: {sorted(missing)}")
+    return data
+
 
 def build_outputs(datum_titel, content):
     os.makedirs("public", exist_ok=True)
-
     with open("template.html", "r", encoding="utf-8") as f:
         html_str = f.read()
 
     replacements = {
-        "{{ datum_titel }}": datum_titel,
-        "{{ kernzin }}": content["kernzin"],
+        "{{ datum_titel }}": html.escape(datum_titel),
+        "{{ kernzin }}": html.escape(content["kernzin"]),
         "{{ ai_items }}": content["ai_items"],
         "{{ politiek_items }}": content["politiek_items"],
         "{{ weer_rijen }}": content["weer_rijen"],
-        "{{ kite_advies }}": content["kite_advies"],
-        "{{ feitje_categorie }}": content["feitje_categorie"],
-        "{{ feitje_tekst }}": content["feitje_tekst"],
+        "{{ kite_advies }}": html.escape(content["kite_advies"]),
+        "{{ feitje_categorie }}": html.escape(content["feitje_categorie"]),
+        "{{ feitje_tekst }}": html.escape(content["feitje_tekst"]),
     }
+
     for k, v in replacements.items():
         html_str = html_str.replace(k, v)
 
@@ -121,6 +169,7 @@ def build_outputs(datum_titel, content):
     }
     with open("public/widget.json", "w", encoding="utf-8") as f:
         json.dump(widget_payload, f, ensure_ascii=False, indent=2)
+
 
 if __name__ == "__main__":
     datum_titel = get_dutch_date()
