@@ -24,6 +24,25 @@ COMPASS_16 = [
 ]
 PAGES_BASE_URL = "https://joshuavangils.github.io/NewsBulletin"
 
+FACT_TOPICS = [
+    (
+        "WO I",
+        "de Eerste Wereldoorlog (1914-1918), zoals technologie, tactiek, loopgraven, spionage of minder bekende historische gebeurtenissen",
+    ),
+    (
+        "WO II",
+        "de Tweede Wereldoorlog (1939-1945), zoals militaire techniek, operaties, cryptografie, verzet of minder bekende historische feiten",
+    ),
+    (
+        "Dieren",
+        "het dierenrijk (biologie, gedrag, ecologie of opmerkelijke aanpassingen van zeedieren, vogels of landdieren)",
+    ),
+    (
+        "Topografie",
+        "topografie en geografie (bijzondere landsgrenzen, zeeën, bergketens, eilanden, steden of rivieren)",
+    ),
+]
+
 REQUIRED_KEYS = {
     "kernzin",
     "widget_wind",
@@ -50,8 +69,13 @@ def get_dates():
         "tomorrow_key": tomorrow.strftime("%Y-%m-%d"),
         "datum_titel": f"{dag} {now.day} {maand} {now.year}",
         "now_iso": now.astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
-        "now_utc": now.astimezone(datetime.timezone.utc),
     }
+
+
+def get_fact_topic_for_date(date_key):
+    y, m, d = map(int, date_key.split("-"))
+    day_num = datetime.date(y, m, d).toordinal()
+    return FACT_TOPICS[day_num % len(FACT_TOPICS)]
 
 
 def deg_to_compass(deg):
@@ -298,8 +322,10 @@ def load_existing_history():
     return []
 
 
-def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_facts):
+def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_facts, fact_topic):
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    category, topic_desc = fact_topic
+
     recent_block = ""
     if recent_facts:
         recent_block = "\n    [EERDERE WEETJES — HERHAAL DEZE ONDERWERPEN NIET]\n    " + "\n    ".join(
@@ -331,7 +357,7 @@ def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_f
     - Wind: {weather["morgen_wind_min"]}-{weather["morgen_wind_max"]} kn uit {weather["morgen_compass"]}{recent_block}
 
     Lever exact een geldig JSON-object terug met deze velden:
-    - "kernzin": 1 krachtige samenvattende zin van de dag.
+    - "kernzin": 1 krachtige samenvattende zin (max ~22 woorden) die zowel het belangrijkste AI-nieuws, de Nederlandse politiek als de wind/kite-verwachting van vandaag raakt.
     - "widget_wind": korte samenvatting voor telefoon-widget (max 45 tekens, bijv. "16-21 kn WZW · 10m Orbit · 8°C").
     - "kite_status": "go", "maybe", of "no".
     - "kite_maat": bijv. "10m Orbit", "12m Reach", of "Niet kitebaar".
@@ -340,8 +366,8 @@ def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_f
     - "politiek_items": lijst van 3 objecten met {{"kop", "duiding", "bron_naam", "bron_url"}} (gebruik exacte URLs uit [NEDERLANDSE POLITIEK]).
     - "weer_duiding": object met {{"wind_duiding", "golf_duiding", "getij_duiding", "uitrusting_duiding"}}.
     - "kite_advies": 2-3 zinnen eerlijk kitesurfadvies voor Noordwijk vandaag inclusief vooruitblik op morgen.
-    - "feitje_categorie": bijv. "Kustmeteorologie", "Maritieme techniek", "AI-geschiedenis" of "Gastronomie".
-    - "feitje_tekst": 1 scherp, verrassend en feitelijk weetje van 2-3 zinnen.
+    - "feitje_categorie": MOET exact "{category}" zijn.
+    - "feitje_tekst": 1 scherp, verrassend en feitelijk weetje van 2-3 zinnen specifiek over {topic_desc}.
     """
 
     response = client.models.generate_content(
@@ -360,6 +386,8 @@ def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_f
     missing = REQUIRED_KEYS - data.keys()
     if missing:
         raise ValueError(f"Ontbrekende JSON-velden in modeloutput: {sorted(missing)}")
+
+    data["feitje_categorie"] = category
     return data
 
 
@@ -469,8 +497,6 @@ def build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history):
     with open("public/index.html", "w", encoding="utf-8") as f:
         f.write(html_str)
 
-    HTML(string=html_str).write_pdf("public/Ochtendbulletin_vandaag.pdf")
-
     widget_payload = {
         "datum": dates["datum_titel"],
         "kernzin": content["kernzin"],
@@ -537,8 +563,9 @@ if __name__ == "__main__":
         for h in existing_history
         if h.get("dateKey") != dates["date_key"]
     ][:7]
+    fact_topic = get_fact_topic_for_date(dates["date_key"])
     content = generate_structured_content(
-        dates["datum_titel"], weather, ai_news, nl_news, recent_facts
+        dates["datum_titel"], weather, ai_news, nl_news, recent_facts, fact_topic
     )
     build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history)
     print(f'Gepubliceerd in public/ voor {dates["datum_titel"]}')
