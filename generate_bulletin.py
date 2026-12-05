@@ -12,7 +12,6 @@ import feedparser
 import requests
 from google import genai
 from google.genai import types
-from weasyprint import HTML
 
 DAGEN = ["Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag"]
 MAANDEN = [

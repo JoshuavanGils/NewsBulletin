@@ -4,7 +4,7 @@ const SCRIPT_URL = `https://raw.githubusercontent.com/${GITHUB_USER}/${REPO_NAME
 const BASE_URL = `https://${GITHUB_USER}.github.io/${REPO_NAME}`;
 const JSON_URL = `${BASE_URL}/widget.json?t=${Date.now()}`;
 
-// Tik op de widget opent de webpagina (verander naar Ochtendbulletin_vandaag.pdf voor direct de PDF)
+// Tik op de widget opent de webpagina
 const CLICK_URL = `${BASE_URL}/`;
 
 // 1. Auto-updater (haalt nieuwste code op van GitHub wanneer dit script lokaal op je iPhone start)

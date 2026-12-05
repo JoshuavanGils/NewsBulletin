@@ -30,11 +30,6 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: Install WeasyPrint system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 libffi-dev shared-mime-info
-
       - name: Install Python packages
         run: pip install -r requirements.txt
 
