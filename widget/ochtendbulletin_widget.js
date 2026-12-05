@@ -1,0 +1,135 @@
+const GITHUB_USER = "JoshuavanGils";
+const REPO_NAME = "NewsBulletin";
+
+const SCRIPT_URL = `https://raw.githubusercontent.com/${GITHUB_USER}/${REPO_NAME}/main/widget/ochtendbulletin_widget.js?t=${Date.now()}`;
+const BASE_URL = `https://${GITHUB_USER}.github.io/${REPO_NAME}`;
+const JSON_URL = `${BASE_URL}/widget.json?t=${Date.now()}`;
+// Tik op de widget opent de webpagina (verander naar Ochtendbulletin_vandaag.pdf voor direct de PDF)
+const CLICK_URL = `${BASE_URL}/`;
+
+// 1. Auto-updater (haalt nieuwste code op van GitHub wanneer dit script lokaal op je iPhone start)
+if (typeof __IS_REMOTE_RUN === "undefined") {
+  const fm = FileManager.local();
+  const cachePath = fm.joinPath(fm.documentsDirectory(), "ochtendbulletin_cache.js");
+  let remoteCode = null;
+
+  try {
+    const req = new Request(SCRIPT_URL);
+    req.timeoutInterval = 8;
+    const fetched = await req.loadString();
+    if (fetched && fetched.includes("OCHTENDBULLETIN")) {
+      remoteCode = fetched;
+      fm.writeString(cachePath, fetched);
+    }
+  } catch (e) {
+    if (fm.fileExists(cachePath)) {
+      remoteCode = fm.readString(cachePath);
+    }
+  }
+
+  if (remoteCode) {
+    const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+    const runLatest = new AsyncFunction("__IS_REMOTE_RUN", remoteCode);
+    await runLatest(true);
+    return;
+  }
+}
+
+// 2. Haal dagelijkse data op uit widget.json
+let data;
+try {
+  const req = new Request(JSON_URL);
+  req.timeoutInterval = 10;
+  data = await req.loadJSON();
+} catch (e) {
+  data = {
+    datum: "Ochtendbulletin",
+    wind: "Geen verbinding",
+    kernzin: "Kan widget.json nog niet laden. Controleer je GitHub-gebruikersnaam of internetverbinding.",
+    feitje_categorie: "Status",
+    feitje: ""
+  };
+}
+
+// 3. Bouw de maritieme widget op
+const widget = new ListWidget();
+widget.url = CLICK_URL;
+widget.setPadding(14, 16, 14, 16);
+
+const gradient = new LinearGradient();
+gradient.locations = [0, 1];
+gradient.colors = [
+  new Color("#0f2942"),
+  new Color("#091929")
+];
+widget.backgroundGradient = gradient;
+
+const whiteText = new Color("#f8fafc");
+const accentBlue = new Color("#38bdf8");
+const bodyText = new Color("#e2e8f0");
+const mutedText = new Color("#94a3b8");
+const amberAccent = new Color("#fbbf24");
+
+// Bovenste rij: Kicker + Datum
+const topRow = widget.addStack();
+topRow.layoutHorizontally();
+topRow.centerAlignContent();
+
+const kicker = topRow.addText("OCHTENDBULLETIN");
+kicker.font = Font.boldSystemFont(10);
+kicker.textColor = accentBlue;
+
+topRow.addSpacer();
+
+const dateTxt = topRow.addText(data.datum || "");
+dateTxt.font = Font.mediumSystemFont(10);
+dateTxt.textColor = mutedText;
+dateTxt.lineLimit = 1;
+
+widget.addSpacer(6);
+
+// Wind-badge voor Noordwijk
+const windStack = widget.addStack();
+windStack.layoutHorizontally();
+windStack.centerAlignContent();
+windStack.backgroundColor = new Color("#38bdf8", 0.14);
+windStack.cornerRadius = 6;
+windStack.setPadding(5, 8, 5, 8);
+
+const windTxt = windStack.addText(`Noordwijk · ${data.wind || "-"}`);
+windTxt.font = Font.semiboldSystemFont(11);
+windTxt.textColor = whiteText;
+windTxt.lineLimit = 1;
+
+widget.addSpacer(8);
+
+// Kernzin van de dag
+const kern = widget.addText(data.kernzin || "");
+kern.font = Font.regularSystemFont(12.5);
+kern.textColor = bodyText;
+kern.lineLimit = config.widgetFamily === "large" ? 5 : 3;
+
+// Extra blok voor de grote (Large) widget: Feitje van de dag
+if (config.widgetFamily === "large" && data.feitje) {
+  widget.addSpacer(12);
+
+  const factHeader = widget.addText(`FEITJE · ${(data.feitje_categorie || "").toUpperCase()}`);
+  factHeader.font = Font.boldSystemFont(9.5);
+  factHeader.textColor = amberAccent;
+
+  widget.addSpacer(3);
+
+  const factBody = widget.addText(data.feitje);
+  factBody.font = Font.regularSystemFont(11.5);
+  factBody.textColor = mutedText;
+  factBody.lineLimit = 4;
+}
+
+widget.addSpacer();
+
+if (config.runsInWidget) {
+  Script.setWidget(widget);
+} else {
+  await widget.presentMedium();
+}
+Script.complete();
