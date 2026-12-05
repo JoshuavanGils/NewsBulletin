@@ -203,7 +203,8 @@ def fetch_noordwijk_weather(date_key, tomorrow_key):
 
     dom_deg = circular_mean_deg(vandaag["richting_deg"])
     dom_compass = deg_to_compass(dom_deg)
-    morgen_compass = deg_to_compass(circular_mean_deg(morgen["richting_deg"]))
+    morgen_deg = circular_mean_deg(morgen["richting_deg"])
+    morgen_compass = deg_to_compass(morgen_deg)
 
     return {
         "vandaag": vandaag,
@@ -223,6 +224,7 @@ def fetch_noordwijk_weather(date_key, tomorrow_key):
         "getij": summarize_tides(date_key, m_hourly["time"], m_hourly.get("sea_level_height_msl")),
         "morgen_wind_min": round(min(mw)),
         "morgen_wind_max": round(max(mw)),
+        "morgen_deg": morgen_deg,
         "morgen_compass": morgen_compass,
         "morgen_golf_max": round(max(mgolf), 1),
         "morgen_periode_avg": round(sum(mper) / len(mper), 1),
@@ -377,8 +379,8 @@ def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_f
     - "morgen_kort": max 48 tekens vooruitblik morgen, bijv. "Morgen: 15-19 kn WZW · 10m Orbit".
     - "morgen_kite_status": "go", "maybe", of "no" voor morgen in Noordwijk.
     - "morgen_kite_maat": korte aanbeveling voor morgen, bijv. "10m Orbit", "12m Reach", of "Niet kitebaar".
-    - "ai_items": lijst van 3 objecten met een korte Nederlandse "kop" (max 42 tekens), een ultra-korte "lock_kop" (MAX 18 tekens, compleet leesbaar zonder afbreken, bijv. "OpenAI cryptolek" of "Nvidia onder druk"), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [AI NIEUWS].
-    - "politiek_items": lijst van 3 objecten met een korte Nederlandse "kop" (max 42 tekens), een ultra-korte "lock_kop" (MAX 18 tekens, compleet leesbaar zonder afbreken, bijv. "Fatbike vanaf 14j" of "Nieuwe partij"), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [NEDERLANDSE POLITIEK].
+    - "ai_items": lijst van 3 objecten met een bondige Nederlandse "kop" (MAX 34 tekens, bijv. "OpenAI meldt cryptolek"), een ultra-korte "lock_kop" (MAX 18 tekens, compleet leesbaar zonder afbreken, bijv. "OpenAI cryptolek"), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [AI NIEUWS].
+    - "politiek_items": lijst van 3 objecten met een bondige Nederlandse "kop" (MAX 34 tekens, bijv. "Fatbike vanaf 14 jaar"), een ultra-korte "lock_kop" (MAX 18 tekens, compleet leesbaar zonder afbreken, bijv. "Fatbike vanaf 14j"), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [NEDERLANDSE POLITIEK].
     - "weer_duiding": object met {{"wind_duiding", "golf_duiding", "getij_duiding", "uitrusting_duiding"}}.
     - "kite_advies": 2-3 zinnen eerlijk kitesurfadvies voor Noordwijk vandaag inclusief vooruitblik op morgen.
     - "feitje_categorie": MOET exact "{category}" zijn.
@@ -564,6 +566,7 @@ def build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history):
         "morgen_kite_maat": content.get("morgen_kite_maat") or "Niet kitebaar",
         "morgen_wind_min": weather["morgen_wind_min"],
         "morgen_wind_max": weather["morgen_wind_max"],
+        "morgen_wind_deg": weather["morgen_deg"],
         "morgen_richting": weather["morgen_compass"],
         "morgen_wind_hourly": [round(n) for n in weather["morgen"]["wind_kn"]],
         "morgen_gust_hourly": [round(n) for n in weather["morgen"]["vlagen_kn"]],

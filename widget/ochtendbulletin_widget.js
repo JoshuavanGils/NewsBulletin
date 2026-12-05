@@ -53,8 +53,7 @@ try {
     bullets: [],
     kernzin: "Kan widget.json nog niet laden. Controleer je internetverbinding.",
     feitje_categorie: "Status",
-    feitje: "",
-    feitje_kort: ""
+    feitje: ""
   };
 }
 
@@ -83,17 +82,63 @@ function inferMaat(rawStr, fallback) {
   return fallback || "-";
 }
 
-const activeStatus = showTomorrowFocus
-  ? (data.morgen_kite_status || inferStatus(data.morgen_kort, data.kite_status))
-  : (data.kite_status || "no");
+function isOffshoreDir(dirStr, deg) {
+  if (typeof deg === "number" && !Number.isNaN(deg)) {
+    const norm = ((deg % 360) + 360) % 360;
+    return norm >= 55 && norm <= 165;
+  }
+  const comp = (dirStr || "").toUpperCase();
+  return ["ONO", "O", "OZO", "ZO", "ZZO"].includes(comp);
+}
 
-const activeMaat = showTomorrowFocus
-  ? (data.morgen_kite_maat || inferMaat(data.morgen_kort, data.kite_maat))
-  : (data.kite_maat || "-");
+function smartKiteStatusLabel(status, maat, windMax, dirStr, deg, compact = false) {
+  const cleanMaat = (maat || "").trim();
+  if (status === "go") {
+    return compact ? cleanMaat.replace(/\s+(Orbit|Reach)$/i, "") : (cleanMaat || "Kitebaar");
+  }
+  if (status === "maybe") {
+    if (cleanMaat && !cleanMaat.toLowerCase().includes("niet")) {
+      return compact ? `${cleanMaat.replace(/\s+(Orbit|Reach)$/i, "")} krap` : `${cleanMaat} · Krap`;
+    }
+    return "Marginaal";
+  }
+  const maxKn = Number(windMax);
+  if (!Number.isNaN(maxKn) && maxKn <= 6) return "Windstil";
+  if (isOffshoreDir(dirStr, deg)) return "Aflandig";
+  if (!Number.isNaN(maxKn) && maxKn <= 11) return "Te licht";
+  return "Geen sessie";
+}
 
+const todayStatus = data.kite_status || "no";
+const todayMaat = data.kite_maat || "-";
+const todayLabel = smartKiteStatusLabel(
+  todayStatus,
+  todayMaat,
+  data.wind_kn_max,
+  data.richting,
+  data.wind_deg,
+  false
+);
+
+const tomorrowStatus = data.morgen_kite_status || inferStatus(data.morgen_kort, "no");
+const tomorrowMaat = data.morgen_kite_maat || inferMaat(data.morgen_kort, "Niet kitebaar");
+const tomorrowLabel = smartKiteStatusLabel(
+  tomorrowStatus,
+  tomorrowMaat,
+  data.morgen_wind_max,
+  data.morgen_richting,
+  data.morgen_wind_deg,
+  false
+);
+
+const activeStatus = showTomorrowFocus ? tomorrowStatus : todayStatus;
+const activeMaat = showTomorrowFocus ? tomorrowMaat : todayMaat;
+const activeLabel = showTomorrowFocus ? tomorrowLabel : todayLabel;
 const activeWindMin = showTomorrowFocus ? (data.morgen_wind_min ?? "-") : (data.wind_kn_min ?? "-");
 const activeWindMax = showTomorrowFocus ? (data.morgen_wind_max ?? "-") : (data.wind_kn_max ?? "-");
 const activeDir = showTomorrowFocus ? (data.morgen_richting || "") : (data.richting || "");
+const activeDeg = showTomorrowFocus ? data.morgen_wind_deg : data.wind_deg;
+
 const activeWindHourly =
   showTomorrowFocus && Array.isArray(data.morgen_wind_hourly) && data.morgen_wind_hourly.length > 1
     ? data.morgen_wind_hourly
@@ -132,7 +177,16 @@ function cleanKernzinText(raw) {
   );
 }
 
-function shortDateLabel(raw) {
+function compactDateLabel(raw) {
+  const days = {
+    maandag: "Ma",
+    dinsdag: "Di",
+    woensdag: "Wo",
+    donderdag: "Do",
+    vrijdag: "Vr",
+    zaterdag: "Za",
+    zondag: "Zo"
+  };
   const months = {
     januari: "jan",
     februari: "feb",
@@ -148,6 +202,9 @@ function shortDateLabel(raw) {
     december: "dec"
   };
   let out = (raw || "").replace(/\s+\d{4}$/, "");
+  for (const [full, abbr] of Object.entries(days)) {
+    out = out.replace(new RegExp(`^${full}\\b`, "i"), abbr);
+  }
   for (const [full, abbr] of Object.entries(months)) {
     out = out.replace(new RegExp(`\\b${full}\\b`, "i"), abbr);
   }
@@ -167,15 +224,6 @@ function compactTide(raw) {
   return `${prefix} ${daytime || times[0]}`;
 }
 
-function shortLockMaat(maat, compact) {
-  const m = (maat || "").trim();
-  if (!m || m.toLowerCase().includes("niet kitebaar")) {
-    return compact ? "Geen" : "Geen kite";
-  }
-  if (compact) return m.replace(/\s+(Orbit|Reach)$/i, "");
-  return m;
-}
-
 function fitWords(raw, maxLen) {
   const clean = (raw || "").trim();
   if (clean.length <= maxLen) return clean;
@@ -187,16 +235,6 @@ function fitWords(raw, maxLen) {
     acc = next;
   }
   return acc || clean.slice(0, maxLen);
-}
-
-function compactFactText(payload) {
-  if (payload.feitje_kort && payload.feitje_kort.trim().length > 0) {
-    return payload.feitje_kort.trim();
-  }
-  const full = (payload.feitje || "").trim();
-  if (!full) return "";
-  const firstSentence = full.match(/^[^.!?]+[.!?]/)?.[0]?.trim() || full;
-  return firstSentence.length <= 125 ? firstSentence : `${fitWords(firstSentence, 118)}.`;
 }
 
 function drawSparkline(windArr, gustArr, w, h) {
@@ -214,7 +252,7 @@ function drawSparkline(windArr, gustArr, w, h) {
 
   // 14 kn kite-drempellijn
   const threshY = yAt(14);
-  ctx.setStrokeColor(new Color("#ffffff", 0.25));
+  ctx.setStrokeColor(new Color("#ffffff", 0.28));
   ctx.setLineWidth(0.8);
   const threshPath = new Path();
   threshPath.move(new Point(0, threshY));
@@ -222,17 +260,22 @@ function drawSparkline(windArr, gustArr, w, h) {
   ctx.addPath(threshPath);
   ctx.strokePath();
 
-  // Subtiele vulling onder basiswind (ook helder in monochroom)
+  // Subtiel "14" label bij drempellijn
+  ctx.setFont(Font.mediumSystemFont(7));
+  ctx.setTextColor(new Color("#ffffff", 0.45));
+  ctx.drawText("14", new Point(1, Math.max(0, threshY - 8.5)));
+
+  // Subtiele vulling onder basiswind
   const areaPath = new Path();
   areaPath.move(new Point(xAt(0), h - 2));
   winds.forEach((v, i) => areaPath.addLine(new Point(xAt(i), yAt(v))));
   areaPath.addLine(new Point(xAt(winds.length - 1), h - 2));
   areaPath.closeSubpath();
-  ctx.setFillColor(new Color(isGo ? "#34d399" : "#38bdf8", 0.22));
+  ctx.setFillColor(new Color(isGo ? "#34d399" : "#38bdf8", 0.24));
   ctx.addPath(areaPath);
   ctx.fillPath();
 
-  // Vlagen (dunner en transparanter)
+  // Vlagen
   ctx.setStrokeColor(new Color("#fbbf24", 0.65));
   ctx.setLineWidth(1.1);
   const gustPath = new Path();
@@ -244,11 +287,13 @@ function drawSparkline(windArr, gustArr, w, h) {
   ctx.addPath(gustPath);
   ctx.strokePath();
 
-  // Basiswind (hoofdlijn)
+  // Basiswind
   ctx.setStrokeColor(isGo ? goGreen : whiteText);
   ctx.setLineWidth(2);
   const windPath = new Path();
+  let peakIdx = 0;
   winds.forEach((v, i) => {
+    if (v > winds[peakIdx]) peakIdx = i;
     const pt = new Point(xAt(i), yAt(v));
     if (i === 0) windPath.move(pt);
     else windPath.addLine(pt);
@@ -256,10 +301,23 @@ function drawSparkline(windArr, gustArr, w, h) {
   ctx.addPath(windPath);
   ctx.strokePath();
 
+  // Piekpunt markering
+  ctx.setFillColor(whiteText);
+  ctx.fillEllipse(new Rect(xAt(peakIdx) - 2, yAt(winds[peakIdx]) - 2, 4, 4));
+
   return ctx.getImage();
 }
 
-function addBulletRow(container, tag, text, url, tagHex, filledBadge, lineLimit = 2) {
+function addDivider(container, width = 94, topSpace = 3, bottomSpace = 3) {
+  container.addSpacer(topSpace);
+  const div = container.addStack();
+  div.backgroundColor = new Color("#ffffff", 0.16);
+  div.size = new Size(width, 1);
+  container.addSpacer(bottomSpace);
+}
+
+// NB: GEEN minimumScaleFactor op multi-line tekst (voorkomt dat iOS regel 1 afkapt met "...")
+function addBulletRow(container, tag, text, url, tagHex, filledBadge, fontSize = 10.5, lineLimit = 2) {
   const tagColor = new Color(tagHex);
   const row = container.addStack();
   row.layoutHorizontally();
@@ -269,7 +327,7 @@ function addBulletRow(container, tag, text, url, tagHex, filledBadge, lineLimit 
   const badge = row.addStack();
   if (filledBadge) {
     badge.backgroundColor = new Color(tagHex, 0.25);
-    badge.borderColor = new Color("#ffffff", 0.28);
+    badge.borderColor = new Color("#ffffff", 0.3);
     badge.borderWidth = 0.75;
   } else {
     badge.backgroundColor = new Color("#ffffff", 0.06);
@@ -285,10 +343,9 @@ function addBulletRow(container, tag, text, url, tagHex, filledBadge, lineLimit 
   row.addSpacer(6);
 
   const txt = row.addText(text || "");
-  txt.font = Font.mediumSystemFont(11);
+  txt.font = Font.mediumSystemFont(fontSize);
   txt.textColor = bodyText;
   txt.lineLimit = lineLimit;
-  txt.minimumScaleFactor = 0.88;
 }
 
 const widget = new ListWidget();
@@ -298,11 +355,18 @@ widget.url = CLICK_URL;
 // LOCK SCREEN WIDGETS (accessoryRectangular / Circular / Inline)
 // -------------------------------------------------------------------
 const family = config.widgetFamily || "medium";
+const lockLabel = smartKiteStatusLabel(
+  activeStatus,
+  activeMaat,
+  activeWindMax,
+  activeDir,
+  activeDeg,
+  true
+);
 
 if (family === "accessoryInline") {
-  const maat = shortLockMaat(activeMaat, true);
   const prefix = showTomorrowFocus ? "Mrg " : "Noordwijk ";
-  const line = widget.addText(`${prefix}${activeWindMin}-${activeWindMax}kn ${activeDir} · ${maat}`);
+  const line = widget.addText(`${prefix}${activeWindMin}-${activeWindMax}kn ${activeDir} · ${lockLabel}`);
   line.font = Font.mediumSystemFont(12);
   Script.setWidget(widget);
   Script.complete();
@@ -330,7 +394,7 @@ if (family === "accessoryCircular") {
 if (family === "accessoryRectangular") {
   widget.setPadding(1, 2, 1, 2);
 
-  // Regel 1: Wind + richting + compacte kite-status (altijd passend)
+  // Regel 1: Wind + richting + duidelijke conditie (Windstil / Aflandig / Te licht / 10m)
   const r1 = widget.addStack();
   r1.layoutHorizontally();
   r1.centerAlignContent();
@@ -339,31 +403,35 @@ if (family === "accessoryRectangular") {
   wImg.imageSize = new Size(12, 12);
   r1.addSpacer(4);
 
-  const maatShort = shortLockMaat(activeMaat, showTomorrowFocus);
   const heroStr = showTomorrowFocus
-    ? `Mrg ${activeWindMin}-${activeWindMax}kn ${activeDir} · ${maatShort}`
-    : `${activeWindMin}-${activeWindMax}kn ${activeDir} · ${maatShort}`;
+    ? `Mrg ${activeWindMin}-${activeWindMax} ${activeDir} · ${lockLabel}`
+    : `${activeWindMin}-${activeWindMax}kn ${activeDir} · ${lockLabel}`;
   const t1 = r1.addText(heroStr);
   t1.font = Font.boldSystemFont(12.5);
   t1.lineLimit = 1;
-  t1.minimumScaleFactor = 0.78;
+  t1.minimumScaleFactor = 0.75;
 
   widget.addSpacer(2);
 
-  // Regel 2: Compact getij + golfhoogte + temperatuur (geen dubbele tijden -> geen "...")
+  // Regel 2: Als het vandaag plat is maar morgen waait -> toon morgenwind; anders getij + golf + temp
   const tideStr = compactTide(data.getij_kort);
-  const waveShort = (activeGolf || "").split(" · ")[0];
-  const tempShort = (activeTemp || "").split(" / ")[0];
-  const seaParts = [tideStr, waveShort, tempShort].filter(Boolean);
-  const t2 = widget.addText(seaParts.join(" · ") || data.wind || "");
+  let line2Str = "";
+  if (!showTomorrowFocus && todayStatus === "no" && (tomorrowStatus === "go" || tomorrowStatus === "maybe")) {
+    line2Str = `Mrg ${data.morgen_wind_min}-${data.morgen_wind_max}kn ${data.morgen_richting || ""} · ${tideStr}`;
+  } else {
+    const waveShort = (activeGolf || "").split(" · ")[0];
+    const tempShort = (activeTemp || "").split(" / ")[0];
+    line2Str = [tideStr, waveShort, tempShort].filter(Boolean).join(" · ") || data.wind || "";
+  }
+  const t2 = widget.addText(line2Str);
   t2.font = Font.regularSystemFont(11);
   t2.textOpacity = 0.85;
   t2.lineLimit = 1;
-  t2.minimumScaleFactor = 0.82;
+  t2.minimumScaleFactor = 0.8;
 
   widget.addSpacer(2);
 
-  // Regel 3: Ultra-korte nieuwskop (zonder mid-word afkappen)
+  // Regel 3: Ultra-korte nieuwskop zonder "..."
   const b0 = Array.isArray(data.bullets) && data.bullets[0] ? data.bullets[0] : null;
   const rawHead = b0
     ? (b0.lock_tekst && b0.lock_tekst.trim()) || fitWords(b0.tekst, 18)
@@ -373,7 +441,7 @@ if (family === "accessoryRectangular") {
   t3.font = Font.mediumSystemFont(11);
   t3.textOpacity = 0.95;
   t3.lineLimit = 1;
-  t3.minimumScaleFactor = 0.82;
+  t3.minimumScaleFactor = 0.8;
 
   Script.setWidget(widget);
   Script.complete();
@@ -417,7 +485,7 @@ if (family === "small") {
   unitTxt.font = Font.boldSystemFont(11.5);
   unitTxt.textColor = accentBlue;
 
-  const maat = widget.addText(activeMaat);
+  const maat = widget.addText(activeLabel);
   maat.font = Font.semiboldSystemFont(11);
   maat.textColor = statusColor;
   maat.lineLimit = 1;
@@ -425,9 +493,9 @@ if (family === "small") {
   widget.addSpacer(5);
 
   if (Array.isArray(activeWindHourly) && activeWindHourly.length > 1) {
-    const chartImg = drawSparkline(activeWindHourly, activeGustHourly, 124, 22);
+    const chartImg = drawSparkline(activeWindHourly, activeGustHourly, 124, 24);
     const imgEl = widget.addImage(chartImg);
-    imgEl.imageSize = new Size(124, 22);
+    imgEl.imageSize = new Size(124, 24);
   }
 
   widget.addSpacer();
@@ -446,8 +514,8 @@ if (family === "small") {
   return;
 }
 
-// MEDIUM & LARGE GEDEELDE HEADER
-widget.setPadding(8, 12, 8, 12);
+// MEDIUM & LARGE GEDEELDE HEADER (Datum + Getij + Golf + Temp in één strakke balk)
+widget.setPadding(7, 12, 7, 12);
 
 const topRow = widget.addStack();
 topRow.layoutHorizontally();
@@ -459,27 +527,32 @@ kicker.textColor = accentBlue;
 
 topRow.addSpacer();
 
-const dateTxt = topRow.addText(shortDateLabel(data.datum));
+const tideHeader = compactTide(data.getij_kort);
+const waveHeader = (activeGolf || "").split(" · ")[0];
+const tempHeader = (activeTemp || "").split(" / ")[0];
+const topMeta = [compactDateLabel(data.datum), tideHeader, waveHeader, tempHeader].filter(Boolean).join(" · ");
+const dateTxt = topRow.addText(topMeta);
 dateTxt.font = Font.mediumSystemFont(8.5);
 dateTxt.textColor = mutedText;
 dateTxt.lineLimit = 1;
+dateTxt.minimumScaleFactor = 0.85;
 
-widget.addSpacer(4);
+widget.addSpacer(5);
 
-// HOOFDBLOK: 2-KOLOMS SPLIT (LINKS: WIND HERO CARD | RECHTS: SCANNABLE BULLETS)
+// HOOFDBLOK: 2-KOLOMS BENTO (LINKS: VOLLEDIGE WIND/MORGEN CARD | RECHTS: 4 NIEUWSBULLETS)
 const mainRow = widget.addStack();
 mainRow.layoutHorizontally();
 mainRow.topAlignContent();
 
-// Linker kolom: Wind & Kite Hero Card (met subtiele border voor Tinted mode)
+// Linker kolom: Wind & Kite Command Card (Vandaag + Sparkline + Morgen)
 const windCard = mainRow.addStack();
 windCard.layoutVertically();
 windCard.backgroundColor = cardBg;
 windCard.borderColor = cardBorder;
 windCard.borderWidth = 1;
 windCard.cornerRadius = 10;
-windCard.setPadding(5, 8, 5, 8);
-windCard.size = new Size(108, 0);
+windCard.setPadding(5, 9, 5, 9);
+windCard.size = new Size(112, 0);
 
 const cardHead = windCard.addStack();
 cardHead.layoutHorizontally();
@@ -498,7 +571,7 @@ numStack.layoutHorizontally();
 numStack.bottomAlignContent();
 
 const bigWind = numStack.addText(`${activeWindMin}-${activeWindMax}`);
-bigWind.font = Font.heavySystemFont(18.5);
+bigWind.font = Font.heavySystemFont(20);
 bigWind.textColor = whiteText;
 bigWind.minimumScaleFactor = 0.8;
 
@@ -513,139 +586,98 @@ const dirTxt = dirStack.addText(activeDir);
 dirTxt.font = Font.boldSystemFont(9.5);
 dirTxt.textColor = accentBlue;
 
-const kiteLine = windCard.addText(activeMaat);
-kiteLine.font = Font.semiboldSystemFont(9);
+const kiteLine = windCard.addText(activeLabel);
+kiteLine.font = Font.semiboldSystemFont(9.5);
 kiteLine.textColor = statusColor;
 kiteLine.lineLimit = 1;
-kiteLine.minimumScaleFactor = 0.78;
+kiteLine.minimumScaleFactor = 0.8;
 
 if (Array.isArray(activeWindHourly) && activeWindHourly.length > 1) {
-  windCard.addSpacer(2);
-  const spark = drawSparkline(activeWindHourly, activeGustHourly, 92, 13);
+  windCard.addSpacer(3);
+  const spark = drawSparkline(activeWindHourly, activeGustHourly, 94, 18);
   const sparkEl = windCard.addImage(spark);
-  sparkEl.imageSize = new Size(92, 13);
+  sparkEl.imageSize = new Size(94, 18);
 }
 
-windCard.addSpacer(2);
-const metaParts = [activeGolf, activeTemp].filter(Boolean);
-const metaTxt = windCard.addText(metaParts.join(" · ") || data.wind || "");
-metaTxt.font = Font.mediumSystemFont(8);
-metaTxt.textColor = mutedText;
-metaTxt.lineLimit = 1;
-metaTxt.minimumScaleFactor = 0.8;
+const peakGust = Array.isArray(activeGustHourly) && activeGustHourly.length > 0
+  ? Math.max(...activeGustHourly)
+  : null;
+if (peakGust !== null) {
+  windCard.addSpacer(2);
+  const gustTxt = windCard.addText(`Vlagen tot ${peakGust} kn`);
+  gustTxt.font = Font.mediumSystemFont(8);
+  gustTxt.textColor = mutedText;
+  gustTxt.lineLimit = 1;
+}
 
-mainRow.addSpacer(9);
+// Scheidingslijn + vooruitblik (Morgen overdag, Vandaag na 18:00)
+if (data.morgen_wind_max !== undefined) {
+  addDivider(windCard, 94, 3, 3);
+  const secTitle = windCard.addText(showTomorrowFocus ? "VANDAAG" : "MORGEN");
+  secTitle.font = Font.boldSystemFont(7.5);
+  secTitle.textColor = mutedText;
 
-// Rechter kolom: Scannable Nieuwsbullets
+  const secVal = showTomorrowFocus
+    ? `${data.wind_kn_min ?? "-"}-${data.wind_kn_max ?? "-"} kn ${data.richting || ""} · ${todayLabel}`
+    : `${data.morgen_wind_min ?? "-"}-${data.morgen_wind_max ?? "-"} kn ${data.morgen_richting || ""} · ${tomorrowLabel}`;
+  const secTxt = windCard.addText(secVal);
+  secTxt.font = Font.semiboldSystemFont(8.5);
+  secTxt.textColor = bodyText;
+  secTxt.lineLimit = 1;
+  secTxt.minimumScaleFactor = 0.78;
+}
+
+mainRow.addSpacer(10);
+
+// Rechter kolom: Scannable Nieuwsbullets (volledige hoogte, zonder Feitje-clutter!)
 const newsCol = mainRow.addStack();
 newsCol.layoutVertically();
 
 const bullets = Array.isArray(data.bullets) ? data.bullets : [];
 
 if (bullets.length > 0) {
-  const maxBullets = family === "large" ? 4 : showTomorrowFocus ? 3 : 2;
-  for (let i = 0; i < Math.min(maxBullets, bullets.length); i++) {
+  const count = Math.min(4, bullets.length);
+  for (let i = 0; i < count; i++) {
     const b = bullets[i];
     const isAi = b.tag === "AI";
     const tagHex = isAi ? "#38bdf8" : "#fbbf24";
-    const limit = family === "medium" && i === 2 ? 1 : 2;
-    addBulletRow(newsCol, b.tag, b.tekst, b.url, tagHex, isAi, limit);
-    if (i < Math.min(maxBullets, bullets.length) - 1) {
-      newsCol.addSpacer(family === "large" ? 7 : 4);
+    addBulletRow(newsCol, b.tag, b.tekst, b.url, tagHex, isAi, 10.5, 2);
+    if (i < count - 1) {
+      newsCol.addSpacer(5);
     }
-  }
-
-  // Overdag: compacte Morgen-vooruitblik onderaan de 2 bullets
-  if (family === "medium" && !showTomorrowFocus && data.morgen_kort) {
-    newsCol.addSpacer(4);
-    addBulletRow(
-      newsCol,
-      "MRG",
-      data.morgen_kort.replace(/^Morgen:\s*/i, ""),
-      CLICK_URL,
-      "#34d399",
-      false,
-      1
-    );
   }
 } else {
   const fallbackTxt = newsCol.addText(cleanKernzinText(data.kernzin));
   fallbackTxt.font = Font.regularSystemFont(11);
   fallbackTxt.textColor = bodyText;
-  fallbackTxt.lineLimit = 4;
-  fallbackTxt.minimumScaleFactor = 0.85;
+  fallbackTxt.lineLimit = 5;
 }
 
-// MEDIUM: VOLLE BREEDTE FEITJE VAN DE DAG ONDERAAN (nooit meer halverwege afgekapt!)
-if (family === "medium") {
-  const mediumFact = compactFactText(data);
-  if (mediumFact) {
-    widget.addSpacer(4);
-    const factCard = widget.addStack();
-    factCard.layoutHorizontally();
-    factCard.topAlignContent();
-    factCard.backgroundColor = new Color("#ffffff", 0.08);
-    factCard.borderColor = new Color("#ffffff", 0.16);
-    factCard.borderWidth = 0.75;
-    factCard.cornerRadius = 8;
-    factCard.setPadding(4, 8, 4, 8);
-
-    const fBadge = factCard.addStack();
-    fBadge.layoutHorizontally();
-    fBadge.centerAlignContent();
-    fBadge.backgroundColor = new Color("#fbbf24", 0.18);
-    fBadge.borderColor = new Color("#ffffff", 0.25);
-    fBadge.borderWidth = 0.75;
-    fBadge.cornerRadius = 4;
-    fBadge.setPadding(1.5, 5, 1.5, 5);
-
-    const bulb = SFSymbol.named("lightbulb.fill");
-    const bulbImg = fBadge.addImage(bulb.image);
-    bulbImg.imageSize = new Size(8, 8);
-    bulbImg.tintColor = amberAccent;
-    fBadge.addSpacer(3);
-
-    const catLabel = fBadge.addText((data.feitje_categorie || "FEIT").toUpperCase());
-    catLabel.font = Font.boldSystemFont(7.5);
-    catLabel.textColor = amberAccent;
-
-    factCard.addSpacer(6);
-
-    const factTxt = factCard.addText(mediumFact);
-    factTxt.font = Font.mediumSystemFont(9.5);
-    factTxt.textColor = bodyText;
-    factTxt.lineLimit = 2;
-    factTxt.minimumScaleFactor = 0.85;
-
-    factCard.addSpacer();
-  }
-}
-
-// LARGE: EXTRA BLOK VOOR GETIJ + VOLLEDIG FEITJE VAN DE DAG
+// LARGE: EXTRA BLOK VOOR KERNZIN + GETIJ + FEITJE VAN DE DAG
 if (family === "large") {
   widget.addSpacer(10);
 
-  if (data.morgen_kort || data.getij_kort) {
-    const subCard = widget.addStack();
-    subCard.layoutHorizontally();
-    subCard.centerAlignContent();
-    subCard.backgroundColor = new Color("#ffffff", 0.08);
-    subCard.borderColor = new Color("#ffffff", 0.16);
-    subCard.borderWidth = 0.75;
-    subCard.cornerRadius = 8;
-    subCard.setPadding(7, 10, 7, 10);
+  if (data.kernzin) {
+    const kCard = widget.addStack();
+    kCard.layoutVertically();
+    kCard.backgroundColor = new Color("#ffffff", 0.08);
+    kCard.borderColor = new Color("#ffffff", 0.16);
+    kCard.borderWidth = 0.75;
+    kCard.cornerRadius = 9;
+    kCard.setPadding(8, 10, 8, 10);
 
-    const subText = [data.morgen_kort, data.getij_kort].filter(Boolean).join("  ·  ");
-    const sTxt = subCard.addText(subText);
-    sTxt.font = Font.mediumSystemFont(10.5);
-    sTxt.textColor = whiteText;
-    sTxt.lineLimit = 1;
-    sTxt.minimumScaleFactor = 0.85;
-    subCard.addSpacer();
+    const kHead = kCard.addText("KERNZIN");
+    kHead.font = Font.boldSystemFont(8.5);
+    kHead.textColor = accentBlue;
+    kCard.addSpacer(3);
+    const kBody = kCard.addText(cleanKernzinText(data.kernzin));
+    kBody.font = Font.mediumSystemFont(11.5);
+    kBody.textColor = bodyText;
+    kBody.lineLimit = 4;
   }
 
   if (data.feitje) {
-    widget.addSpacer(10);
+    widget.addSpacer(8);
     const largeFact = widget.addStack();
     largeFact.layoutVertically();
     largeFact.backgroundColor = new Color("#ffffff", 0.08);
@@ -668,10 +700,9 @@ if (family === "large") {
 
     largeFact.addSpacer(4);
     const factBody = largeFact.addText(data.feitje);
-    factBody.font = Font.regularSystemFont(11.5);
+    factBody.font = Font.regularSystemFont(11);
     factBody.textColor = bodyText;
-    factBody.lineLimit = 6;
-    factBody.minimumScaleFactor = 0.85;
+    factBody.lineLimit = 5;
   }
 }
 
