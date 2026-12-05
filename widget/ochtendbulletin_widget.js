@@ -53,7 +53,7 @@ try {
 // 3. Bouw de maritieme widget op
 const widget = new ListWidget();
 widget.url = CLICK_URL;
-widget.setPadding(14, 16, 14, 16);
+widget.setPadding(12, 15, 12, 15);
 
 const gradient = new LinearGradient();
 gradient.locations = [0, 1];
@@ -98,7 +98,7 @@ dateTxt.font = Font.mediumSystemFont(10);
 dateTxt.textColor = mutedText;
 dateTxt.lineLimit = 1;
 
-widget.addSpacer(6);
+widget.addSpacer(5);
 
 // Wind-badge voor Noordwijk met statusindicator
 const windStack = widget.addStack();
@@ -106,7 +106,7 @@ windStack.layoutHorizontally();
 windStack.centerAlignContent();
 windStack.backgroundColor = badgeBg;
 windStack.cornerRadius = 6;
-windStack.setPadding(5, 8, 5, 8);
+windStack.setPadding(4, 8, 4, 8);
 
 const dotTxt = windStack.addText("● ");
 dotTxt.font = Font.boldSystemFont(9);
@@ -116,14 +116,20 @@ const windTxt = windStack.addText(`Noordwijk · ${data.wind || "-"}`);
 windTxt.font = Font.semiboldSystemFont(11);
 windTxt.textColor = whiteText;
 windTxt.lineLimit = 1;
+windTxt.minimumScaleFactor = 0.85;
 
-widget.addSpacer(8);
+widget.addSpacer(7);
 
-// Kernzin van de dag
-const kern = widget.addText(data.kernzin || "");
-kern.font = Font.regularSystemFont(12.5);
+// Kernzin van de dag (strip eventuele voorloop-dag/datum voor de zekerheid)
+const cleanKernzin = (data.kernzin || "").replace(
+  /^(?:maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)(?:\s+\d{1,2}\s+[a-z]+(?:\s+\d{4})?)?\s*[:\-–—]\s*/i,
+  ""
+);
+const kern = widget.addText(cleanKernzin);
+kern.font = Font.regularSystemFont(12);
 kern.textColor = bodyText;
-kern.lineLimit = config.widgetFamily === "large" ? 4 : 3;
+kern.lineLimit = config.widgetFamily === "large" ? 6 : 5;
+kern.minimumScaleFactor = 0.85;
 
 // Extra blok voor de grote (Large) widget: Morgen vooruitblik + Feitje van de dag
 if (config.widgetFamily === "large") {
@@ -148,7 +154,8 @@ if (config.widgetFamily === "large") {
     const factBody = widget.addText(data.feitje);
     factBody.font = Font.regularSystemFont(11.5);
     factBody.textColor = mutedText;
-    factBody.lineLimit = 4;
+    factBody.lineLimit = 6;
+    factBody.minimumScaleFactor = 0.85;
   }
 }
 
