@@ -49,12 +49,15 @@ REQUIRED_KEYS = {
     "kite_status",
     "kite_maat",
     "morgen_kort",
+    "morgen_kite_status",
+    "morgen_kite_maat",
     "ai_items",
     "politiek_items",
     "weer_duiding",
     "kite_advies",
     "feitje_categorie",
     "feitje_tekst",
+    "feitje_kort",
 }
 
 
@@ -191,7 +194,12 @@ def fetch_noordwijk_weather(date_key, tomorrow_key):
     vper = vandaag["periode_s"] or [0]
     vlucht = vandaag["lucht_c"] or [0]
     vwater = vandaag["water_c"] or [0]
+
     mw = morgen["wind_kn"] or [0]
+    mgolf = morgen["golf_m"] or [0]
+    mper = morgen["periode_s"] or [0]
+    mlucht = morgen["lucht_c"] or [0]
+    mwater = morgen["water_c"] or [0]
 
     dom_deg = circular_mean_deg(vandaag["richting_deg"])
     dom_compass = deg_to_compass(dom_deg)
@@ -216,6 +224,10 @@ def fetch_noordwijk_weather(date_key, tomorrow_key):
         "morgen_wind_min": round(min(mw)),
         "morgen_wind_max": round(max(mw)),
         "morgen_compass": morgen_compass,
+        "morgen_golf_max": round(max(mgolf), 1),
+        "morgen_periode_avg": round(sum(mper) / len(mper), 1),
+        "morgen_lucht_max": round(max(mlucht)),
+        "morgen_water_avg": round(sum(mwater) / len(mwater)),
     }
 
 
@@ -354,7 +366,8 @@ def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_f
     - Uurlijkse wind (kn): {json.dumps(weather["vandaag"]["wind_kn"])}
     - Uurlijkse vlagen (kn): {json.dumps(weather["vandaag"]["vlagen_kn"])}
     Morgen (09:00-17:00):
-    - Wind: {weather["morgen_wind_min"]}-{weather["morgen_wind_max"]} kn uit {weather["morgen_compass"]}{recent_block}
+    - Wind: {weather["morgen_wind_min"]}-{weather["morgen_wind_max"]} kn uit {weather["morgen_compass"]}
+    - Uurlijkse wind morgen (kn): {json.dumps(weather["morgen"]["wind_kn"])}{recent_block}
 
     Lever exact een geldig JSON-object terug met deze velden:
     - "kernzin": 1 krachtige samenvattende zin (max ~22 woorden) die zowel het belangrijkste AI-nieuws, de Nederlandse politiek als de wind/kite-verwachting raakt (nooit alleen over kitesurfen). Noem GEEN dag of datum (zoals "zaterdag" of "5 december") in deze zin, want die staan al bovenaan.
@@ -362,12 +375,15 @@ def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_f
     - "kite_status": "go", "maybe", of "no".
     - "kite_maat": bijv. "10m Orbit", "12m Reach", of "Niet kitebaar".
     - "morgen_kort": max 48 tekens vooruitblik morgen, bijv. "Morgen: 15-19 kn WZW · 10m Orbit".
-    - "ai_items": lijst van 3 objecten met een korte Nederlandse "kop" (max 42 tekens), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [AI NIEUWS].
-    - "politiek_items": lijst van 3 objecten met een korte Nederlandse "kop" (max 42 tekens), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [NEDERLANDSE POLITIEK].
+    - "morgen_kite_status": "go", "maybe", of "no" voor morgen in Noordwijk.
+    - "morgen_kite_maat": korte aanbeveling voor morgen, bijv. "10m Orbit", "12m Reach", of "Niet kitebaar".
+    - "ai_items": lijst van 3 objecten met een korte Nederlandse "kop" (max 42 tekens), een ultra-korte "lock_kop" (MAX 18 tekens, compleet leesbaar zonder afbreken, bijv. "OpenAI cryptolek" of "Nvidia onder druk"), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [AI NIEUWS].
+    - "politiek_items": lijst van 3 objecten met een korte Nederlandse "kop" (max 42 tekens), een ultra-korte "lock_kop" (MAX 18 tekens, compleet leesbaar zonder afbreken, bijv. "Fatbike vanaf 14j" of "Nieuwe partij"), "duiding" (1-2 feitelijke zinnen), "bron_naam" en exacte "bron_url" uit [NEDERLANDSE POLITIEK].
     - "weer_duiding": object met {{"wind_duiding", "golf_duiding", "getij_duiding", "uitrusting_duiding"}}.
     - "kite_advies": 2-3 zinnen eerlijk kitesurfadvies voor Noordwijk vandaag inclusief vooruitblik op morgen.
     - "feitje_categorie": MOET exact "{category}" zijn.
     - "feitje_tekst": 1 scherp, verrassend en feitelijk weetje van 2-3 zinnen specifiek over {topic_desc}.
+    - "feitje_kort": de volledige kern/climax van dit weetje in EXACT 1 complete Nederlandse zin van MAX 88 tekens (eindigend met een punt, nooit afgekapt!).
     """
 
     response = client.models.generate_content(
@@ -476,6 +492,11 @@ def build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history):
         html_str = f.read()
 
     status = content["kite_status"] if content["kite_status"] in ("go", "maybe", "no") else "no"
+    morgen_status = (
+        content["morgen_kite_status"]
+        if content.get("morgen_kite_status") in ("go", "maybe", "no")
+        else "no"
+    )
     badge_class, badge_label = get_kite_badge(status, content["kite_maat"])
 
     replacements = {
@@ -504,7 +525,13 @@ def build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history):
             return None
         url = safe_http_url(item.get("bron_url"))
         valid_url = url if (url and (not valid_urls or url in valid_urls)) else None
-        return {"tag": tag, "tekst": item.get("kop", ""), "url": valid_url}
+        kop = item.get("kop", "")
+        return {
+            "tag": tag,
+            "tekst": kop,
+            "lock_tekst": item.get("lock_kop") or kop,
+            "url": valid_url,
+        }
 
     bullets = [
         b
@@ -533,12 +560,19 @@ def build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history):
         "temp_kort": f'{weather["lucht_max"]}° / {weather["water_avg"]}°',
         "getij_kort": getij_kort,
         "morgen_kort": content["morgen_kort"],
+        "morgen_kite_status": morgen_status,
+        "morgen_kite_maat": content.get("morgen_kite_maat") or "Niet kitebaar",
         "morgen_wind_min": weather["morgen_wind_min"],
         "morgen_wind_max": weather["morgen_wind_max"],
         "morgen_richting": weather["morgen_compass"],
+        "morgen_wind_hourly": [round(n) for n in weather["morgen"]["wind_kn"]],
+        "morgen_gust_hourly": [round(n) for n in weather["morgen"]["vlagen_kn"]],
+        "morgen_golf_kort": f'{weather["morgen_golf_max"]}m · {round(weather["morgen_periode_avg"])}s',
+        "morgen_temp_kort": f'{weather["morgen_lucht_max"]}° / {weather["morgen_water_avg"]}°',
         "bullets": bullets,
         "feitje_categorie": content["feitje_categorie"],
         "feitje": content["feitje_tekst"],
+        "feitje_kort": content["feitje_kort"],
         "updated_at": dates["now_iso"],
     }
     with open("public/widget.json", "w", encoding="utf-8") as f:
