@@ -1,9 +1,9 @@
 const GITHUB_USER = "JoshuavanGils";
 const REPO_NAME = "NewsBulletin";
-
 const SCRIPT_URL = `https://raw.githubusercontent.com/${GITHUB_USER}/${REPO_NAME}/main/widget/ochtendbulletin_widget.js?t=${Date.now()}`;
 const BASE_URL = `https://${GITHUB_USER}.github.io/${REPO_NAME}`;
 const JSON_URL = `${BASE_URL}/widget.json?t=${Date.now()}`;
+
 // Tik op de widget opent de webpagina (verander naar Ochtendbulletin_vandaag.pdf voor direct de PDF)
 const CLICK_URL = `${BASE_URL}/`;
 
@@ -12,7 +12,6 @@ if (typeof __IS_REMOTE_RUN === "undefined") {
   const fm = FileManager.local();
   const cachePath = fm.joinPath(fm.documentsDirectory(), "ochtendbulletin_cache.js");
   let remoteCode = null;
-
   try {
     const req = new Request(SCRIPT_URL);
     req.timeoutInterval = 8;
@@ -26,7 +25,6 @@ if (typeof __IS_REMOTE_RUN === "undefined") {
       remoteCode = fm.readString(cachePath);
     }
   }
-
   if (remoteCode) {
     const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
     const runLatest = new AsyncFunction("__IS_REMOTE_RUN", remoteCode);
@@ -45,7 +43,8 @@ try {
   data = {
     datum: "Ochtendbulletin",
     wind: "Geen verbinding",
-    kernzin: "Kan widget.json nog niet laden. Controleer je GitHub-gebruikersnaam of internetverbinding.",
+    kite_status: "no",
+    kernzin: "Kan widget.json nog niet laden. Controleer je internetverbinding.",
     feitje_categorie: "Status",
     feitje: ""
   };
@@ -69,6 +68,19 @@ const accentBlue = new Color("#38bdf8");
 const bodyText = new Color("#e2e8f0");
 const mutedText = new Color("#94a3b8");
 const amberAccent = new Color("#fbbf24");
+const goGreen = new Color("#34d399");
+
+// Statuskleur voor de wind-badge op basis van kite_status ("go" | "maybe" | "no")
+const status = data.kite_status || "no";
+let badgeBg = new Color("#38bdf8", 0.14);
+let statusDotColor = mutedText;
+if (status === "go") {
+  badgeBg = new Color("#10b981", 0.22);
+  statusDotColor = goGreen;
+} else if (status === "maybe") {
+  badgeBg = new Color("#f59e0b", 0.22);
+  statusDotColor = amberAccent;
+}
 
 // Bovenste rij: Kicker + Datum
 const topRow = widget.addStack();
@@ -88,13 +100,17 @@ dateTxt.lineLimit = 1;
 
 widget.addSpacer(6);
 
-// Wind-badge voor Noordwijk
+// Wind-badge voor Noordwijk met statusindicator
 const windStack = widget.addStack();
 windStack.layoutHorizontally();
 windStack.centerAlignContent();
-windStack.backgroundColor = new Color("#38bdf8", 0.14);
+windStack.backgroundColor = badgeBg;
 windStack.cornerRadius = 6;
 windStack.setPadding(5, 8, 5, 8);
+
+const dotTxt = windStack.addText("● ");
+dotTxt.font = Font.boldSystemFont(9);
+dotTxt.textColor = statusDotColor;
 
 const windTxt = windStack.addText(`Noordwijk · ${data.wind || "-"}`);
 windTxt.font = Font.semiboldSystemFont(11);
@@ -107,22 +123,33 @@ widget.addSpacer(8);
 const kern = widget.addText(data.kernzin || "");
 kern.font = Font.regularSystemFont(12.5);
 kern.textColor = bodyText;
-kern.lineLimit = config.widgetFamily === "large" ? 5 : 3;
+kern.lineLimit = config.widgetFamily === "large" ? 4 : 3;
 
-// Extra blok voor de grote (Large) widget: Feitje van de dag
-if (config.widgetFamily === "large" && data.feitje) {
-  widget.addSpacer(12);
+// Extra blok voor de grote (Large) widget: Morgen vooruitblik + Feitje van de dag
+if (config.widgetFamily === "large") {
+  if (data.morgen_kort) {
+    widget.addSpacer(10);
+    const tomorrowHeader = widget.addText("VOORUITBLIK MORGEN");
+    tomorrowHeader.font = Font.boldSystemFont(9.5);
+    tomorrowHeader.textColor = accentBlue;
+    widget.addSpacer(2);
+    const tomorrowBody = widget.addText(data.morgen_kort);
+    tomorrowBody.font = Font.mediumSystemFont(11.5);
+    tomorrowBody.textColor = whiteText;
+    tomorrowBody.lineLimit = 2;
+  }
 
-  const factHeader = widget.addText(`FEITJE · ${(data.feitje_categorie || "").toUpperCase()}`);
-  factHeader.font = Font.boldSystemFont(9.5);
-  factHeader.textColor = amberAccent;
-
-  widget.addSpacer(3);
-
-  const factBody = widget.addText(data.feitje);
-  factBody.font = Font.regularSystemFont(11.5);
-  factBody.textColor = mutedText;
-  factBody.lineLimit = 4;
+  if (data.feitje) {
+    widget.addSpacer(10);
+    const factHeader = widget.addText(`FEITJE · ${(data.feitje_categorie || "").toUpperCase()}`);
+    factHeader.font = Font.boldSystemFont(9.5);
+    factHeader.textColor = amberAccent;
+    widget.addSpacer(3);
+    const factBody = widget.addText(data.feitje);
+    factBody.font = Font.regularSystemFont(11.5);
+    factBody.textColor = mutedText;
+    factBody.lineLimit = 4;
+  }
 }
 
 widget.addSpacer();
