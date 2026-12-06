@@ -2,7 +2,7 @@ name: Dagelijks Ochtendbulletin
 
 on:
   schedule:
-    - cron: '0 5 * * *'
+    - cron: '43 4 * * *'
   workflow_dispatch:
 
 permissions:
