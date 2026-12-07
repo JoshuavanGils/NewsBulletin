@@ -4,6 +4,8 @@ import json
 import math
 import os
 import re
+import sys
+import time
 from email.utils import format_datetime
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -388,22 +390,40 @@ def generate_structured_content(datum_titel, weather, ai_news, nl_news, recent_f
     - "feitje_kort": de volledige kern/climax van dit weetje in EXACT 1 complete Nederlandse zin van MAX 88 tekens (eindigend met een punt, nooit afgekapt!).
     """
 
-    response = client.models.generate_content(
-        model="gemini-3.1-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-        ),
-    )
+    models = [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen",
+    ]
+    last_exc = None
+    data = None
+    for idx, model_name in enumerate(models):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                ),
+            )
+            raw_text = (response.text or "").strip()
+            if raw_text.startswith("```"):
+                raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
 
-    raw_text = (response.text or "").strip()
-    if raw_text.startswith("```"):
-        raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
+            data = json.loads(raw_text)
+            missing = REQUIRED_KEYS - data.keys()
+            if missing:
+                raise ValueError(f"Ontbrekende JSON-velden in modeloutput: {sorted(missing)}")
+            break
+        except Exception as exc:
+            last_exc = exc
+            print(f"Poging {idx + 1} ({model_name}) mislukt: {exc}")
+            if idx < len(models) - 1:
+                time.sleep(5 * (idx + 1))
 
-    data = json.loads(raw_text)
-    missing = REQUIRED_KEYS - data.keys()
-    if missing:
-        raise ValueError(f"Ontbrekende JSON-velden in modeloutput: {sorted(missing)}")
+    if data is None:
+        raise last_exc
 
     data["feitje_categorie"] = category
     return data
@@ -615,6 +635,18 @@ def build_outputs(dates, weather, content, ai_urls, nl_urls, existing_history):
 
 if __name__ == "__main__":
     dates = get_dates()
+    existing_history = load_existing_history()
+    if (
+        os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+        and any(h.get("dateKey") == dates["date_key"] for h in existing_history)
+    ):
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as f:
+                f.write("skip_deploy=true\n")
+        print(f'Bulletin voor {dates["datum_titel"]} is vandaag al gepubliceerd; extra geplande run overgeslagen.')
+        sys.exit(0)
+
     weather = fetch_noordwijk_weather(dates["date_key"], dates["tomorrow_key"])
     ai_news, ai_urls = fetch_rss_headlines([
         ("https://techcrunch.com/category/artificial-intelligence/feed/", "TechCrunch"),
@@ -624,7 +656,6 @@ if __name__ == "__main__":
         ("https://feeds.nos.nl/nosnieuwspolitiek", "NOS"),
         ("https://www.nu.nl/rss/Politiek", "NU.nl"),
     ])
-    existing_history = load_existing_history()
     recent_facts = [
         f'{h.get("feitje_categorie", "")}: {h.get("feitje_tekst", "")}'
         for h in existing_history

@@ -2,7 +2,10 @@ name: Dagelijks Ochtendbulletin
 
 on:
   schedule:
-    - cron: '43 4 * * *'
+    - cron: '17 4 * * *'
+    - cron: '47 4 * * *'
+    - cron: '19 5 * * *'
+    - cron: '49 5 * * *'
   workflow_dispatch:
 
 permissions:
@@ -34,18 +37,22 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Generate Ochtendbulletin
+        id: generate
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python generate_bulletin.py
 
       - name: Setup Pages
+        if: steps.generate.outputs.skip_deploy != 'true'
         uses: actions/configure-pages@v5
 
       - name: Upload artifact
+        if: steps.generate.outputs.skip_deploy != 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: 'public'
 
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.generate.outputs.skip_deploy != 'true'
         uses: actions/deploy-pages@v4
